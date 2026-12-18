@@ -26,28 +26,65 @@ def hand(im):
    w=u+z-x;h=max(y+h,v+t)-min(y,v);y=min(y,v)
   q=cv.resize((a[y:y+h,x:x+w]<158).astype('float32'),(22,26),interpolation=cv.INTER_AREA)
   loss,n=min((np.abs(v-q).mean(),k[1]) for k,v in D.items() if k.startswith('r'))
+  # A thin vertical seam between overlapping cards is not another rank.
+  # Keep a two-part 10 (merged above) and genuine unreadable faces.
+  if w<=12 and loss>=.16 and any(0<u-x<22 and z>=16 for u,v,z,t,_ in parts):continue
+  accepted=loss<.16
+  if n=='7' and .16<=loss<.18:
+   other=min(np.abs(v-q).mean() for k,v in D.items() if k.startswith('r') and k[1]!='7')
+   accepted=other-loss>.10
   mid=412+x+w//2
   area=im[546:580,mid-23:mid+23,1]
   score,s=max((match(area,v),k[1]) for k,v in D.items() if k.startswith('s'))
-  cards.append((('10' if n=='T' else n) if loss<.16 else '?',s if score>.81 else '?'))
+  cards.append((('10' if n=='T' else n) if accepted else '?',s if score>.81 else '?'))
  return cards
 def value(n):
  return 1 if n=='A' else 10 if n in ('J','Q','K') else int(n)
 def total(low,aces,cap):
+ # Count every A as 1 first. Each independent upgrade to 11 costs 10.
  return low+10*min(aces,max(0,(cap-low)//10))
-def soft_count(cards,me,cap,owned=()):
+def ace_split(cards,me,cap,owned=()):
+ # Return both counts. Zero high aces is a valid hand, not a failed read.
  # Hand faces are already modified by 换血. 歌利亚 adds points outside the face.
  if not cards or any(n=='?' for n,_ in cards):return None
  low=sum(value(n)+(10 if '歌利亚' in owned and n.isdigit() else 0) for n,_ in cards)
  count=sum(n=='A' for n,_ in cards)
  if total(low,count,cap)!=me:return None
- return (me-low)//10
+ high=(me-low)//10
+ return high,count-high
+
+def soft_count(cards,me,cap,owned=()):
+ split=ace_split(cards,me,cap,owned)
+ return split[0] if split is not None else None
+
+def ace_note(cards,soft):
+ count=sum(n=='A' for n,_ in cards)
+ if not count:return ''
+ if soft is None:return 'A 点待核对'
+ return f'{count}张A · 11点×{soft}  1点×{count-soft}'
+
+def recover_held(cards,deck,me,cap,own):
+ # Only repair a partial read when the held snapshot matches both the score
+ # and every visible face. A profile lists suits, not draw order.
+ if not deck or own&{'裁军','换血','一即为三'} or not cards:return cards
+ if not any(h and n=='A' for _,n,_,h in deck):return cards
+ if soft_count(cards,me,cap,own) is not None:return cards
+ held=[(n,'SDCH'[i]) for i,n,_,h in deck if h]
+ if not any(n=='A' for n,_ in held) or len(held)<len(cards) or soft_count(held,me,cap,own) is None:return cards
+ left=held.copy()
+ for rank,suit in sorted(cards,key=lambda c:(c[0]=='?',c[1]=='?')):
+  idx=next((j for j,(n,s) in enumerate(left) if rank in ('?',n) and suit in ('?',s)),None)
+  if idx is None:return cards
+  left.pop(idx)
+ return held
 
 def next_limit(cap,n,owned):
  # The displayed cap already includes permanent increases.
  return cap-5*('虚张声势' in owned)+4*('夺城' in owned and n.isdigit() and int(n)>=8)
 
 def outcome(me,soft,n,cap,owned,aces=None,cards=(),suit="?",choice=None):
+ if aces is None:
+  aces=sum(rank=='A' for rank,_ in cards) if cards else soft
  v=value(n)
  if n.isdigit():
   if '换血' in owned and v>=5:v-=1
@@ -56,8 +93,8 @@ def outcome(me,soft,n,cap,owned,aces=None,cards=(),suit="?",choice=None):
  if '裁军' in owned and len(cards)>=3:
   old=cards[0][0]
   v-=value(old)+10*('歌利亚' in owned and old.isdigit())
-  if aces is not None:aces-=int(old=='A')
- return total(me-10*soft+v,(soft if aces is None else aces)+int(n=='A'),limit),limit
+  aces-=int(old=='A')
+ return total(me-10*soft+v,aces+int(n=='A'),limit),limit
 
 def after(me,soft,n,cap,owned):
  return outcome(me,soft,n,cap,owned)[0]
@@ -65,7 +102,7 @@ def after(me,soft,n,cap,owned):
 def remaining(deck,cards,back,own):
  if not deck:return []
  # Remove the cards already marked held, then subtract newly exposed faces.
- extra=list(cards)
+ extra=sorted(cards,key=lambda card:card[1]=="?")
  pool=[]
  for i,n,tag,held in deck:
   if not held:
@@ -90,6 +127,8 @@ def simulate(me,cap,cards,own,deck,back,base_risk,choice,ready):
  if '裁军' in own and len(cards)>=3 and deck and sum(1 for *_,h in deck if h)!=len(cards):candidates=[]
  if '入伍检查' in own and (not deck or len(deck)>=12):return [],-1,'三选一',soft
  if '裁军' in own and soft is None:return [],-1,'核对首牌',soft
+ if soft is None and (aces or any(n=='?' for n,_ in cards) or (deck and any(h and n=='A' for _,n,_,h in deck))):
+  return [],-1,'需核对手牌',soft
  if '壮大' in own and not choice.get('壮大'):return [],-1,'需选花色',soft
  if '换血' in own and '夺城' in own and (not candidates or any(n=='8' for n,_,_ in candidates)):
   return [],-1,'8点顺序待核',soft
@@ -179,6 +218,7 @@ class Context:
   self.in_shop=False
   self.empty_shop=0
   own=self.effective()
+  cards=recover_held(cards,self.deck,me,cap,own)
   self.detail=''
   state=(me,cap,tuple(n for n,s in cards))
   if self.last_hand and self.last_hand!=state and self.ready:self.ready.clear()
@@ -215,7 +255,7 @@ class Context:
    gold.append((coins if x<=lim else 0)+gain)
   if me>cap:return ['已超限，等待结算',f'我 {me}/{cap}   超出 {me-cap} 点','核对实际触发效果']
   if risk==100:tip='停牌，下一抽必超限'
-  elif me==cap and not own&{'裁军','列王','忌惮','夺城'}:tip='停牌，已满点'
+  elif me==cap and not (soft and lead>score and projected and max(projected)>=lead) and not own&{'裁军','列王','忌惮','夺城'}:tip='停牌，已满点'
   elif '三位魔王' in own and score>=66 and len(cards)==3:tip='停牌，保留三位魔王'
   elif '7的解放' in own and me==21 and score>=lead:tip='停牌，保留21翻倍'
   elif projected and lead>=0:
@@ -277,11 +317,16 @@ class Context:
   if risk<0:info=source+' · 超限未知'
   else:
    info=source+'爆牌'+str(risk)+'%'
-   if soft:info+=f'  {soft}张A可降点'
+
   if own & (rules.DYNAMIC-{'换血'}):
    span=str(ceiling)+(f'～{max(limits)}' if max(limits)!=ceiling else '')
    info=f'下抽上限{span}  '+('超限未知' if risk<0 else f'超限{risk}%')
    if draws:info+=f'({sum(x>lim for x,lim,*_ in draws)}/{len(draws)})'
    if '歌利亚' in own:info+='  数字+10'
    if risk<0 and source!='需查看牌库':self.detail=source
+  if source=='需核对手牌' and not cleared:
+   tip='手牌待确认，暂缓判断'
+   self.detail='请等点数稳定，或打开自己的牌库核对'
+  note=ace_note(cards,soft)
+  if note:info+='  /  '+note
   return [('预判 · ' if preview else '')+tip,line,info]

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.IO;
@@ -10,7 +10,7 @@ class Options:Form{
  RadioButton[] modes=new RadioButton[3];
  TextBox address,model,password;
  Label note;
- CheckBox side;
+ CheckBox side,full; public bool Full;
  TrackBar opacity;
  int current;
  string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preferences.ini");
@@ -25,7 +25,7 @@ class Options:Form{
 
   try{
    var lines=File.ReadAllLines(file);if(lines.Length==6){
-    LocalUrl=lines[0];LocalModel=lines[1];PreferLeft=lines[2]=="1";Alpha=Math.Max(65,Math.Min(100,int.Parse(lines[3])));Mode=lines[4]=="1"?1:0;
+    LocalUrl=lines[0];LocalModel=lines[1];PreferLeft=lines[2]=="1";Alpha=Math.Max(65,Math.Min(100,int.Parse(lines[3])));Mode=lines[4]=="1"?1:0;Full=lines[5]=="full";
    }
   }catch{}
   Caption("分析方式",26);
@@ -41,6 +41,7 @@ class Options:Form{
   side=new CheckBox{Text="优先放左侧，空间不足时自动换边",Bounds=new Rectangle(140,290,368,34)};Controls.Add(side);
   Caption("不透明度",345);
   opacity=new TrackBar{Minimum=65,Maximum=100,TickFrequency=5,Bounds=new Rectangle(135,340,364,50)};Controls.Add(opacity);
+  full=new CheckBox{Text="显示完整面板（对手明细、祝福和构筑）",Bounds=new Rectangle(25,383,483,32)};Controls.Add(full);
   var ok=new Button{Text="保存设置",FlatStyle=FlatStyle.Flat,ForeColor=Brand.Ink,BackColor=Brand.Key,Bounds=new Rectangle(351,422,151,44)};
   ok.FlatAppearance.BorderSize=0;ok.Click+=(s,e)=>SaveMode();Controls.Add(ok);
   Controls.Add(new Label{Text="API 地址和密钥仅本次启动有效",Bounds=new Rectangle(25,432,325,35),ForeColor=Brand.Dim});
@@ -54,7 +55,7 @@ class Options:Form{
  }
  public void Setup(Form owner){
   current=-1;urls=new[]{"",LocalUrl,Endpoint};models=new[]{"",LocalModel,Model};
-  password.Text=Token;side.Checked=PreferLeft;opacity.Value=Alpha;
+  password.Text=Token;full.Checked=Full;side.Checked=PreferLeft;opacity.Value=Alpha;
   if(modes[Mode].Checked)Switch(Mode);else modes[Mode].Checked=true;
   ShowDialog(owner);password.Clear();
  }
@@ -66,8 +67,8 @@ class Options:Form{
   }
   if(current==1){LocalUrl=url;LocalModel=name;}
   if(current==2){Endpoint=url;Model=name;Token=password.Text.Trim();}else Token="";
-  Mode=current;PreferLeft=side.Checked;Alpha=opacity.Value;
-  try{File.WriteAllLines(file,new[]{LocalUrl,LocalModel,PreferLeft?"1":"0",Alpha.ToString(),Mode==1?"1":"0",""});}catch{MessageBox.Show(this,"设置仅在本次启动有效。");}
+  Mode=current;Full=full.Checked;PreferLeft=side.Checked;Alpha=opacity.Value;
+  try{File.WriteAllLines(file,new[]{LocalUrl,LocalModel,PreferLeft?"1":"0",Alpha.ToString(),Mode==1?"1":"0",Full?"full":""});}catch{MessageBox.Show(this,"设置仅在本次启动有效。");}
   DialogResult=DialogResult.OK;Hide();
  }
  public void Apply(System.Diagnostics.ProcessStartInfo info){

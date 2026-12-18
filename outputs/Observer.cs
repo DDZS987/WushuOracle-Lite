@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.Drawing;
@@ -16,6 +16,70 @@ class Hud:Form {
   using(var f=new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
    TextRenderer.DrawText(g,t,f,new Rectangle(x,y,width,size+13),color,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
  }
+ public const int ShortHeight=348;
+ static string Pick(params string[] rows){
+  foreach(var row in rows)if(!String.IsNullOrWhiteSpace(row))return row;
+  return "";
+ }
+ void PaintFocus(Graphics g,Func<int,string> line){
+  bool shop=line(3)=="商店";
+  bool battle=line(3).StartsWith("对战")||line(3).StartsWith("发牌预判")||line(3)=="演示对局";
+  string action=line(shop?1:0),facts=line(shop?0:1);
+  if(line(3).StartsWith("发牌预判"))action=action.Replace("预判 · ","");
+  if(shop)facts=facts.Replace("商店  ","余额  ");
+  string[] risk=battle?line(2).Split(new[]{"  /  "},StringSplitOptions.None):new[]{line(2)};
+  string ace=risk.Length>1?risk[1]:"";
+  bool urgent=action.Contains("已超限")||action.Contains("必超限")||action.Contains("待确认");
+  Color signal=urgent?Brand.Red:action.Contains("停牌")?Brand.Key:action.Contains("抽牌")||action.Contains("买 ")?Brand.Green:Brand.Key;
+  Brand.Mark(g,20,14,24);
+  LabelAt(g,Pick(line(3),"实时建议"),54,13,335,14,Muted,true);
+  Brand.Box(g,Brand.Tile,16,51,380,91);
+  Brand.Box(g,signal,16,51,4,91);
+  LabelAt(g,action,32,55,354,action.Length>17?18:action.Length>14?20:24,signal,true);
+  LabelAt(g,facts,32,101,352,16,Brand.White,false);
+  string midTitle=shop?"推荐理由":battle?"下一抽":"当前状态";
+  string main=risk[0],sub="",bottom="",title="";
+  string detail=line(14),strategy=line(16);
+  if(battle){
+   main=main.Replace("普通抽牌爆牌","爆牌率 ").Replace("按祝福爆牌","计入祝福  ·  爆牌率 ").Replace("牌库估算爆牌","按牌库估算  ·  爆牌率 ").Replace("基础爆牌","基础爆牌率 ").Replace("基础 · 超限未知","暂时无法估算爆牌率");
+   var ac=System.Text.RegularExpressions.Regex.Match(ace,@"^(\d+)张A · 11点×(\d+)  1点×(\d+)$");
+   if(ac.Success){
+    int high=int.Parse(ac.Groups[2].Value),low=int.Parse(ac.Groups[3].Value);
+    ace="A × "+(high+low)+"    "+(high+low<=5?string.Join(" + ",Enumerable.Repeat("11",high).Concat(Enumerable.Repeat("1",low))):"11点×"+high+"  1点×"+low);
+   }
+  }
+  if(shop){
+   sub=line(10).Split('·')[0].Trim();
+   if(line(14).StartsWith("待核对"))sub=line(14);
+   else if(strategy!=""&&!strategy.StartsWith("等待"))sub=sub!=""?sub+"  ·  "+strategy:strategy;
+   title=line(12)==action?"构筑方向":"下一步";
+   bottom=Pick(line(12)!=action?line(12):"",line(11),line(14));
+  }else if(battle){
+   sub=ace;
+   if(sub==""&&!line(10).StartsWith("当前威胁"))sub=line(10).Contains("分")?line(10):"";
+   bool alert=detail.Contains("核对")||detail.Contains("保护")||detail.Contains("触发")||detail.Contains("选择花色")||detail.Contains("需查看");
+   string next=line(21);
+   if(next.StartsWith("暂时无需")||next.StartsWith("分差较大"))next="";
+   if(next.StartsWith("打开自己的牌库")&&main.Contains(" 0%"))next="";
+   bottom=Pick(alert?detail:"",detail.Contains("还需")?detail:"",detail.StartsWith("单抽")?detail:"",next,detail,line(11),strategy);
+   title=bottom==strategy?"构筑方向":"重点提醒";
+   if(action.Contains("已超限")){midTitle="本轮结果";sub="";bottom="";}
+  }else{
+   title="构筑方向";bottom=strategy;
+   if(action.StartsWith("正在核对")){main="";bottom="";}
+  }
+  if(main!=""){
+   LabelAt(g,midTitle,22,152,365,14,Muted,false);
+   LabelAt(g,main,22,178,369,main.Length>23?15:18,Brand.White,true);
+   if(sub!="")LabelAt(g,sub,22,211,370,16,ace!=""?Brand.Green:Muted,false);
+  }
+  if(bottom!=""){
+   Brand.Box(g,Brand.Line,21,251,370,1);
+   LabelAt(g,title,22,262,370,14,Muted,false);
+   LabelAt(g,bottom,22,290,370,bottom.Length>21?15:17,Brand.White,true);
+  }
+ }
+
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;
   if(!Expanded){g.FillRectangle(Brushes.Turquoise,0,0,4,Height);g.DrawString(Text,Font,Brushes.White,10,5);return;}
@@ -25,9 +89,10 @@ class Hud:Form {
   g.Clear(Brand.Ink);
   using(var pen=new Pen(Brand.Line)){
    g.DrawRectangle(pen,0,0,Width-1,Height-1);
-   foreach(int y in new int[]{163,293,378,558})g.DrawLine(pen,20,y,Width-20,y);
+   if(Height!=ShortHeight)foreach(int y in new int[]{163,293,378,558})g.DrawLine(pen,20,y,Width-20,y);
   }
   using(var brush=new SolidBrush(Mint))g.FillRectangle(brush,0,0,Width,4);
+  if(Height==ShortHeight){PaintFocus(g,line);return;}
   Brand.Mark(g,18,13,25);
   LabelAt(g,"巫数先知   /   "+(line(3)==""?"实时建议":line(3)),51,14,w-35,14,Muted,true);
   Brand.Stripes(g,351,20,4,Brand.Key);
@@ -44,7 +109,9 @@ class Hud:Form {
    Brand.Box(g,pct>60?Brand.Red:pct>25?Brand.Key:Brand.Green,18,152,380*pct/100,4);
   }
   LabelAt(g,line(shop?0:1),28,90,w-14,16,Color.White,true);
-  LabelAt(g,line(2),28,120,w-14,14,Muted,false);
+  var riskParts=shop?new[]{line(2)}:line(2).Split(new[]{"  /  "},StringSplitOptions.None);
+  LabelAt(g,riskParts[0],28,120,w-14,14,Muted,false);
+  if(riskParts.Length>1)LabelAt(g,riskParts[1],190,304,204,14,Brand.Green,true);
   LabelAt(g,line(4)==""?"当前画面暂无更多信息":line(4),20,176,w,15,Muted,false);
   for(int i=0;i<3;i++){
    string row=line(i+5);if(row.Length==0)continue;
@@ -84,16 +151,16 @@ class Hud:Form {
   LabelAt(g,Height<850&&a.Length>=22?line(16)+" · "+line(18):"资料选看  ·  接近时优先核对领先者的祝福",20,530,w,14,Muted,false);
   LabelAt(g,line(14)==""?StopKey+"    停止建议":line(14),20,569,w,14,line(14)==""?Muted:Mint,false);
  }
- public static Rectangle Place(Rectangle game,Rectangle work,Rectangle client,bool preferLeft=false){
+ public static Rectangle Place(Rectangle game,Rectangle work,Rectangle client,bool preferLeft=false,bool simple=false){
   const int gap=12,w=412;
-  int h=work.Height>=850?850:604;
+  int h=simple?ShortHeight:(work.Height>=850?850:604);
   int y=Math.Max(work.Top,Math.Min(client.Top+(client.Height-h)/2,work.Bottom-h));
   if(work.Height>=h){
    if(preferLeft&&game.Left-work.Left>=w+gap)return new Rectangle(game.Left-gap-w,y,w,h);
    if(work.Right-game.Right>=w+gap)return new Rectangle(game.Right+gap,y,w,h);
    if(game.Left-work.Left>=w+gap)return new Rectangle(game.Left-gap-w,y,w,h);
   }
-  h=604;
+  h=simple?ShortHeight:604;
   int cx=Math.Max(work.Left,Math.Min(client.Left+(client.Width-w)/2,work.Right-w));
   if(work.Bottom-game.Bottom>=h+gap)return new Rectangle(cx,game.Bottom+gap,w,h);
   if(game.Top-work.Top>=h+gap)return new Rectangle(cx,game.Top-gap-h,w,h);
@@ -148,16 +215,17 @@ class Desk:Form{
  void Demo(){
   if(live){MessageBox.Show("请先停止实时建议。");return;}
   using(var f=new Form()){
-   f.Text="巫数先知  /  演示数据";f.BackColor=Brand.Ink;f.ClientSize=new Size(840,Math.Min(850,Screen.FromControl(this).WorkingArea.Height-55));f.StartPosition=FormStartPosition.CenterParent;
+   int dh=prefs.Full?850:Hud.ShortHeight;
+   f.Text="巫数先知  /  演示数据";f.BackColor=Brand.Ink;f.ClientSize=new Size(840,Math.Min(dh,Screen.FromControl(this).WorkingArea.Height-55));f.StartPosition=FormStartPosition.CenterParent;
    f.AutoScroll=true;f.MaximizeBox=false;f.FormBorderStyle=FormBorderStyle.FixedDialog;
    foreach(string name in new[]{"battle","market"}){
     var path=Path.Combine(app,name+".demo");
     if(!File.Exists(path)){MessageBox.Show("缺少演示文件 "+name+".demo");return;}
-    var picture=new PictureBox{Bounds=new Rectangle(name=="battle"?0:428,0,412,850)};
-    using(var p=new Hud{Expanded=true,Size=new Size(412,850)}){
+    var picture=new PictureBox{Bounds=new Rectangle(name=="battle"?0:428,0,412,dh)};
+    using(var p=new Hud{Expanded=true,Size=new Size(412,dh)}){
      p.Text=File.ReadAllText(path).Trim().Replace('|','\n');
-     var image=new Bitmap(412,850);
-     p.DrawToBitmap(image,new Rectangle(0,0,412,850));
+     var image=new Bitmap(412,dh);
+     p.DrawToBitmap(image,new Rectangle(0,0,412,dh));
      picture.Image=image;picture.Disposed+=(s,e)=>image.Dispose();
     }
     f.Controls.Add(picture);
@@ -284,8 +352,12 @@ class Desk:Form{
  }
  static string CompactAdvice(string answer){
   var a=answer.Split('|');
-  if(a.Length>=15&&a[3]=="商店")return a[1]+"|"+a[2]+"|"+a[12];
+  if(a.Length>=15&&a[3]=="商店")return a[1]+"|"+a[2]+"|"+(a[12]!=a[1]?a[12]:a[11]);
   if(a.Length>=22&&a[0].StartsWith("未识别"))return a[0]+"|"+a[16]+"|"+a[21];
+  if(a.Length>=4&&(a[3].StartsWith("对战")||a[3].StartsWith("发牌预判"))&&a[2].Contains("  /  ")){
+   var parts=a[2].Split(new[]{"  /  "},StringSplitOptions.None);
+   return a[0]+"|"+a[1]+"|"+parts[0].Split(new[]{"  "},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(x=>x.Contains("%")||x.Contains("未知"))+"  "+parts[1];
+  }
   return string.Join("|",a.Take(3));
  }
  // One fixed-size BGR frame per request. No BMP encoder or text conversion.
@@ -321,7 +393,7 @@ class Desk:Form{
   if(busy){if((DateTime.UtcNow-sent).TotalMilliseconds>450){HideHud();prior="";}if((DateTime.UtcNow-sent).TotalSeconds>5)Stop("识别超时，请重新启动建议");return;}
   Rectangle wr;
   var outer=GetWindowRect(w,out wr)?Rectangle.FromLTRB(wr.Left,wr.Top,wr.Width,wr.Height):r;
-  var target=Hud.Place(outer,Screen.FromHandle(w).WorkingArea,r,prefs.PreferLeft);
+  var target=Hud.Place(outer,Screen.FromHandle(w).WorkingArea,r,prefs.PreferLeft,!prefs.Full);
   var pos=target.Location;
   if(hud.Bounds!=target){
    HideHud();hud.Expanded=target.Height>100;hud.Size=target.Size;
