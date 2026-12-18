@@ -33,7 +33,7 @@ def rank(name,own,deck,choice,critical):
   if own&FLOW:v+=2
   if name=='变形' and not critical:v+=1
  if name=='同化' and deck and count<sum(t!='多彩' for i,n,t,h in deck):
-  v-=5;why='整副同花后才加分'
+  v=0;why='整副同花后才加分'
  if name=='忌惮':
   if ranks and sum(n in ('A','2','3') for n in ranks)*2>=len(ranks):v+=3;why='小牌多，可多抽，但也帮对手'
   elif not fam['多抽']:v-=3;why='全桌加上限，缺小牌支撑'
@@ -41,7 +41,11 @@ def rank(name,own,deck,choice,critical):
   v-=4;why='数字牌偏少，A和肖像不加'
  if (name in BURST and fam['多抽']>=2) or (f=='多抽' and '虚张声势' in own):
   v-=4;why='多抽与快速冲分冲突'
- if f=='纯7' and name!='7的解放' and ranks and '7' not in ranks and not fam[f]:v-=3
+ if f=='纯7' and name not in {'7的解放','7的执着','7的引力'} and ranks and '7' not in ranks and not fam[f]:
+  v-=3;why='牌库还没有7'
+ if name=='列王' and ranks and not rules.FACES.intersection(ranks):
+  v-=5;why='牌库没有肖像牌'
+ if name in {'集群','积累'} and own&FLOW:v+=1
  if used>=3 and name not in rules.EXTRA and f not in ('经济','通用','上限') and not fam[f]:
   v-=3;why='只剩一槽，转型成本高'
  if critical:
@@ -50,6 +54,31 @@ def rank(name,own,deck,choice,critical):
   if name=='孤注一掷':v=12;why='残血冲分，之后无收入'
  return v,why
 
+def shelf_rank(name,own,deck,choice,critical,slots,fee,price,rivals):
+ # Scores compare choices on this shelf. Unknown future rolls have no assumed odds.
+ value,why=rank(name,own,deck,choice,critical)
+ net=value-price
+ used=max(len(own-rules.EXTRA),int(slots) if slots.isdigit() else 0)
+ if name=='忌惮' and any({'双生子','簇拥','众魂'} & set(tags) for tags in rivals):
+  net-=2;why='对手走多抽，全桌加上限也帮他'
+ if not critical and name=='金块增殖' and used>=2 and '孤注一掷' not in own:
+  net=min(net,4-price)
+ if critical or name in rules.EXTRA:return net,why
+ if used==3 and rules.RULES[name][0]=='经济':
+  return min(net,0),'最后一槽优先补战力'
+ if used==3 and net==1:
+  return 0,'最后一槽留给更强的搭配'
+ if used==0 and fee=='0':
+  if name=='列王' and not deck and price>=3:
+   return 0,'尚未确认肖像数量，先留槽'
+  if net==1:return 0,'收益偏低，先留首个槽位'
+ return net,why
+
+def lockable(a,cash,critical,own):
+ net,_,name,price,_,_=a
+ return (cash is not None and not critical and '孤注一掷' not in own
+         and name in rules.RULES and net>=2 and 0<price-cash<=2)
+
 def pair_bonus(options,own,gold,slots):
  # Only suggest a pair when both can be bought on this shelf.
  if not gold.isdigit() or not slots.isdigit() or max(int(slots),len(own-rules.EXTRA))>2:
@@ -57,11 +86,11 @@ def pair_bonus(options,own,gold,slots):
  result=[]
  for a in options:
   v,i,n,p,locked,why=a
-  for w,j,m,q,_,_ in options:
+  for w,j,m,q,_,_ in sorted(options,key=lambda b:(-b[0],b[3],b[1])):
    if n==m or min(v,w)<=0 or p+q>int(gold):continue
    pair={n,m}
    if pair<=FLOW or pair=={'歌利亚','虚张声势'}:
-    result.append((v+2,i,n,p,locked,f'可搭{m}，合计{p+q}金'))
+    result.append((v+2,i,n,p,locked,f'搭{m}现价合计{p+q}金，买后核价'))
     break
   else:result.append(a)
  return result

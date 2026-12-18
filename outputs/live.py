@@ -206,9 +206,12 @@ def shop(s):
   context.last_rivals=[sorted(a['owned']) for a in reminder.archive]
   context.last_critical=context.critical
  reminder.shop()
+ epoch=context.epoch
  context.visit(s)
+ if context.epoch!=epoch:
+  context.last_rivals=[];context.last_critical=False
  owned=context.effective();gold=s['gold'];fee=s['fee'];slots=s['slots']
- critical=getattr(context,'last_critical',False) and bool(owned or slots!='0')
+ critical=getattr(context,'last_critical',False)
  deck=context.shopdeck
  choice={k:v for k,v in context.choice.items() if k in owned}
  route,suit=planner.plan(owned,deck,choice,critical)
@@ -221,21 +224,24 @@ def shop(s):
    if '孤注一掷' not in owned or not gold.isdigit() or int(p)<=int(gold):
     options.append((value-int(p),i,n,int(p),locked,why))
    continue
-  if n not in rules.EXTRA and (slots in ('4','?') or len(owned-rules.EXTRA)>=4):continue
-  value,why=planner.rank(n,owned,deck,choice,critical)
-  if p=='3' and owned&planner.FLOW and n in {'分支','壮大','集群','积累'}:
-   value+=3
+  if n not in rules.EXTRA and (not slots.isdigit() or int(slots)>=4 or len(owned-rules.EXTRA)>=4):continue
+  net,why=planner.shelf_rank(n,owned,deck,choice,critical,slots,fee,int(p),getattr(context,'last_rivals',[]))
   if '孤注一掷' in owned and gold.isdigit() and int(p)>int(gold):continue
-  options.append((value-int(p),i,n,int(p),locked,why))
+  options.append((net,i,n,int(p),locked,why))
  options=planner.pair_bonus(options,owned,gold,slots)
  options.sort(key=lambda a:(-a[0],a[3],a[1]))
  affordable=[a for a in options if gold.isdigit() and a[3]<=int(gold) and a[0]>0]
  close=[a for a in affordable if a[2] in family and affordable[0][0]-a[0]<=1] if affordable and affordable[0][2] in family else []
+ close=[a for a in close if not any(b[2]==a[2] and b[3]<a[3] for b in close)]
  pick,status=advisor.choose(close,owned,deck,choice,s,critical,getattr(context,'last_rivals',[]))
  best=next((a for a in close if a[1]==pick),None) or (affordable or options or [None])[0]
  missing=[str(i) for i,n,p,_ in s['items'] if n=='?' or not p.isdigit()]
  cash=int(gold) if gold.isdigit() else None
+ if not affordable:
+  best=next((a for a in options if planner.lockable(a,cash,critical,owned)),best)
  refresh=shopguide.refresh(cash,fee,critical,owned,missing,slots)
+ if not slots.isdigit() and any(n in family and n not in rules.EXTRA for _,n,_,_ in s['items']):
+  refresh='先核对祝福槽，暂不刷新'
  if '--panel' in sys.argv:
   panel.extend(['商店','优先级  ·  按当前余额和构筑'])
   ordered=([best] if best else [])+[a for a in options if a!=best]
@@ -244,7 +250,9 @@ def shop(s):
    if net<=0:
     skip.append(f'{i}号{n}')
     continue
-   action='已锁' if lock and cash!=None and p>cash else '可锁' if cash!=None and p>cash else '选'
+   action='选'
+   if cash is not None and p>cash:
+    action='已锁' if lock else '可锁' if planner.lockable((net,i,n,p,lock,reason),cash,critical,owned) else '余额不足'
    rows.append(f'{len(rows)+1}. {i}号 {n} {p}金  '+(action if action!='选' else reason))
   listed={a[1] for a in options}
   skip.extend(f'{i}号{n}' for i,n,p,l in s['items'] if i not in listed and n!='?' and p.isdigit())
@@ -254,9 +262,15 @@ def shop(s):
   follow=refresh
   if affordable:
    remain=cash-best[3]
-   second=next((a for a in affordable if a!=best and a[3]<=remain and a[2] not in family),None)
+   filled=max(int(slots) if slots.isdigit() else 4,len(owned-rules.EXTRA))+int(best[2] in family and best[2] not in rules.EXTRA)
+   second=next((a for a in affordable if a!=best and a[3]<=remain and
+                (a[2] not in family or a[2] in rules.EXTRA or filled<4)),None)
    if missing:follow='先核对剩余商品，暂不刷新'
+   elif second and second[2] in family:follow=f'买后余{remain}金 · 核对{second[1]}号新价'
    elif second:follow=f'买后余{remain}金 · 再看{second[1]}号{second[2]}'
+   elif best[2] in family and any(a!=best and a[0]>0 and a[2] in family and
+        (a[2] in rules.EXTRA or filled<4) for a in options):
+    follow=f'买后余{remain}金 · 先核价再决定刷新'
    elif fee=='0':follow=f'买后余{remain}金 · 无其他目标再免费刷'
    else:follow=f'买后余{remain}金 · '+shopguide.refresh(remain,fee,critical,owned,missing,slots)
   if flow=='同花' and slots=='4':route='同花 · 补同色，减少杂色'
@@ -269,11 +283,14 @@ def shop(s):
  if not best or best[0]<=0:
   if missing:return [head,'先核对 '+ '、'.join(missing)+'号商品','名称或价格未读全，暂缓刷新']
   if not s['items']:return [head,'等商品加载，暂不刷新','已识别 '+(' '.join(sorted(owned)[:3]) or '暂无')]
-  return [head,refresh,('跳过 '+options[0][2]+' · '+options[0][5]) if best else '没有适合当前槽位的商品']
+  if not best:return [head,refresh,'没有适合当前槽位的商品']
+  why=best[5]
+  if best[2] in family and best[3]>=5 and best[0]<=0:why=f'{best[3]}金偏贵，等折扣或更合适的牌'
+  return [head,refresh,'跳过 '+best[2]+' · '+why]
  net,i,n,p,locked,why=best
  if not gold.isdigit():return [head,f'优先看 {i}号 {n} {p}金','先核对余额']
  if not affordable:
-  if critical or net<2 or n not in family:return [head,refresh,'余额不足，先不锁牌']
+  if not planner.lockable(best,cash,critical,owned):return [head,refresh,'余额不足，先不锁牌']
   if '--panel' in sys.argv:context.shopinfo[2]='确认锁定后再免费刷' if fee=='0' and not missing else '锁住后攒钱，结束购买'
   return [head,('已锁' if locked else '考虑锁')+f' {i}号 {n} {p}金',f'差{p-int(gold)}金，下轮核对价格']
  action='AI建议买' if pick is not None else '考虑买'

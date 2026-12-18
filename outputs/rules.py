@@ -147,9 +147,9 @@ def shop_rank(n,owned,deck,choice):
   weight+=2;reason='强化'+fam+'流'
  ranks=[c[1] for c in deck or []]
  if n=='金块增殖':
-  weight=8 if len(owned)<2 else 4;reason='每轮结算多3金'
+  weight=8 if len(owned-EXTRA)<2 else 4;reason='每轮结算多3金'
  if n=='孤注一掷':
-  weight=12 if len(owned)>=4 else 1;reason='上限和额外分各加6，断收入'
+  weight=12 if len(owned-EXTRA)>=4 else 1;reason='上限和额外分各加6，断收入'
  if '孤注一掷' in owned and fam=='经济':weight=-1;reason='已无法获得金块'
  if n in ('虚张声势','歌利亚') and {'歌利亚','虚张声势'}&owned:
   weight+=3;reason='适合两三张冲高分'
