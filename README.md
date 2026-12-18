@@ -2,7 +2,7 @@
 
 《明日方舟：终末地》肉鸽 21 点的非官方 Windows 学习助手。希望能帮大家看懂祝福、牌库和经济是怎样影响每一步选择的。
 
-**[下载 Windows x64 免安装版](https://github.com/Mumum233/WushuOracle-Lite/releases/tag/v0.1.0-beta)** · [反馈问题或建议](https://github.com/Mumum233/WushuOracle-Lite/issues)
+**[下载 Windows x64 免安装版](https://github.com/Mumum233/WushuOracle-Lite/releases/tag/v0.4.0-beta)** · [反馈问题或建议](https://github.com/Mumum233/WushuOracle-Lite/issues)
 
 ## v0.4.0-beta 商店侧栏与首次使用教程
 
@@ -36,7 +36,7 @@
 
 ## 第一次用
 
-1. 在 Releases 的 Assets 下下载 **WushuOracle-Lite-win-x64.zip**。完整解压到可写目录，保留 app 和 runtime，双击 **巫数先知.exe**。无需安装 Python、OBS 或模型。
+1. 在 Releases 的 Assets 下下载 **WushuOracle-Lite-v0.4.0-beta-win-x64.zip**。完整解压到可写目录，保留 app 和 runtime，双击 **巫数先知.exe**。无需安装 Python、OBS 或模型。
 2. 可以先点「演示」。实战时点「开启实时建议」，再切回完整可见的游戏窗口。推荐 1280×720，侧边预留约 424 像素。
 3. 打开自己的牌库和祝福页各停留约一秒。改牌后重新看一眼牌库。漏识别时用「祝福与牌库」手动校正。想估算对手时，再查看对方的牌库和祝福。
 4. 按面板显示的快捷键停止，默认 Ctrl + Alt + F10。若快捷键被占用，可用面板停止。
