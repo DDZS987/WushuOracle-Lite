@@ -1,0 +1,8 @@
+/work/
+*.exe
+*.ini
+__pycache__/
+*.pyc
+.env*
+
+/dist/
