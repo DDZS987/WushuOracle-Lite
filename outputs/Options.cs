@@ -20,7 +20,7 @@ class Options:Form{
   var b=new TextBox{Bounds=new Rectangle(140,y-2,362,30),BackColor=Brand.Tile,ForeColor=Brand.White,BorderStyle=BorderStyle.FixedSingle};Controls.Add(b);return b;
  }
  public Options(){
-  Text="巫数先知  /  偏好设置";ClientSize=new Size(530,492);BackColor=Brand.Ink;ForeColor=Brand.White;Font=new Font("Microsoft YaHei UI",11);
+  Text="巫数先知  /  偏好设置";ClientSize=new Size(530,535);BackColor=Brand.Ink;ForeColor=Brand.White;Font=new Font("Microsoft YaHei UI",11);
   FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;StartPosition=FormStartPosition.CenterParent;
 
   try{
@@ -45,6 +45,8 @@ class Options:Form{
   var ok=new Button{Text="保存设置",FlatStyle=FlatStyle.Flat,ForeColor=Brand.Ink,BackColor=Brand.Key,Bounds=new Rectangle(351,422,151,44)};
   ok.FlatAppearance.BorderSize=0;ok.Click+=(s,e)=>SaveMode();Controls.Add(ok);
   Controls.Add(new Label{Text="API 地址和密钥仅本次启动有效",Bounds=new Rectangle(25,432,325,35),ForeColor=Brand.Dim});
+  var help=new Button{Text="重看使用教程",FlatStyle=FlatStyle.Flat,BackColor=Brand.Tile,Bounds=new Rectangle(25,482,151,37)};
+  help.FlatAppearance.BorderSize=0;help.Click+=(s,e)=>QuickGuide.Open(this,false);Controls.Add(help);
   FormClosing+=(s,e)=>{if(DialogResult!=DialogResult.OK)DialogResult=DialogResult.Cancel;};
  }
  string[] urls=new string[3],models=new string[3];
@@ -80,3 +82,35 @@ class Options:Form{
  }
 }
 
+
+class QuickGuide:Form{
+ static string Marker {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WushuOracle","guide.seen");}}
+ public static void Open(Form owner,bool first){
+  if(first&&File.Exists(Marker))return;
+  using(var f=new QuickGuide())f.ShowDialog(owner);
+  try{Directory.CreateDirectory(Path.GetDirectoryName(Marker));File.WriteAllText(Marker,"1");}
+  catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ void TextAt(string text,int x,int y,int w,int h,int size,Color color,bool bold){
+  Controls.Add(new Label{Bounds=new Rectangle(x,y,w,h),Text=text,ForeColor=color,Font=new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel)});
+ }
+ void Step(int i,string title,string note){
+  int y=89+i*87;
+  TextAt("0"+(i+1),27,y,42,32,18,Brand.Key,true);
+  TextAt(title,76,y,460,28,17,Brand.White,true);
+  TextAt(note,76,y+30,464,54,15,Brand.Dim,false);
+ }
+ public QuickGuide(){
+  Text="巫数先知   /   使用教程";ClientSize=new Size(556,448);BackColor=Brand.Ink;
+  FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;StartPosition=FormStartPosition.CenterParent;
+  TextAt("第一局，先看这三处",25,22,490,48,25,Brand.White,true);
+  Step(0,"先给侧栏留点位置","游戏用 16∶9 窗口，旁边留出约 430 像素。点击「开启实时建议」后切回游戏，空间不足时会改用短提示。");
+  Step(1,"进商店，先看买什么，再看避开什么","金色代表已拥有，灰色代表待补。精简侧栏按 Ctrl + Alt + G 切换备选。购买后等价格更新再看下一件。");
+  Step(2,"摸牌前，打开一次自己的牌库","换牌后再打开一次，更新剩余牌估算。祝福或花色识别有误时，可在「祝福与牌库」校正。");
+  TextAt("关闭后不再自动弹出，可在设置里重看。",26,349,501,30,14,Brand.Dim,false);
+  var skip=new Button{Text="跳过",Bounds=new Rectangle(26,385,105,41),DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat,ForeColor=Brand.White,BackColor=Brand.Tile};
+  var ok=new Button{Text="知道了",Bounds=new Rectangle(385,385,144,41),DialogResult=DialogResult.OK,FlatStyle=FlatStyle.Flat,ForeColor=Brand.Ink,BackColor=Brand.Key};
+  foreach(var b in new[]{skip,ok}){b.FlatAppearance.BorderSize=0;b.Font=new Font("Microsoft YaHei UI",15,FontStyle.Bold,GraphicsUnit.Pixel);Controls.Add(b);}
+  AcceptButton=ok;CancelButton=skip;
+ }
+}

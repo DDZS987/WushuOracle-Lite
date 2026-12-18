@@ -93,6 +93,8 @@ def display(im):
   battle_open=bool(panel and panel[0].startswith(('发牌预判','对战')))
   try:result+=strategist.observe(context,reminder,advisor,context.market,battle_open,context.focus)
   except Exception:result+=['整局方向暂不可用','即时建议仍可用','','','','','']
+ if shop_open and '--strategy' in sys.argv and '--build-ui' in sys.argv:
+  result+=context.build_ui
  return result
 status_images=dict(np.load(base/'status15.npz'))
 def life(im):
@@ -277,6 +279,8 @@ def shop(s):
   if missing and not affordable:follow='先核对商品，暂不刷新'
   if not s['items']:follow='等商品加载，暂不刷新'
   if cash==None:follow='先核对余额'
+  if '--build-ui' in sys.argv:
+   context.build_ui=shopguide.overview(s,owned,deck,choice,critical,best[1] if affordable else None)
   context.shopinfo=[route,note,follow,status]
   context.detail=('跳过 '+'、'.join(skip[:3]) if skip else '暂未发现明显冲突')
   if missing:context.detail='待核对 '+'、'.join(missing)+'号，先别刷新'

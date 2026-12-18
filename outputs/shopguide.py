@@ -144,3 +144,58 @@ def threat(seat,n,extra,tags,deck,desc):
  if '兵源完备' in tags:return seat+' 牌库扩张提高上限，可能继续追分'
  if tags:return seat+f' 可见{n+extra}分，已读{len(tags)}项祝福'
  return seat+f' 可见{n+extra}分，未计隐藏效果'
+
+# Four visible places are a guide to the build, not a claim that effects triggered.
+CORES={
+ '同花':['汇聚','分支','壮大','集群'],
+ '纯7':['7的解放','7的执着','7的引力','7的挽歌'],
+ '肖像':['列王','联姻','传承','三位魔王'],
+ '快速冲分':['歌利亚','虚张声势','夺城','容器扩张'],
+ '多抽':['双生子','簇拥','众魂','换血'],
+ '扩军':['兵源完备','扩军','消耗战','精英化']
+}
+def conflict(n,own,deck,choice):
+ if '孤注一掷' in own and n in {'金块增殖','永续支票','不义之财'}:
+  return 2,'孤注一掷已断收入'
+ if n=='虚张声势' and own&{'双生子','众魂','簇拥','末位之金','一即为三'}:
+  return 1,'每抽上限减5，不利多抽'
+ if n=='裁军' and own&{'簇拥','末位之金','众魂'}:
+  return 1,'会移除早期手牌'
+ if n=='肖像牌牌包' and '歌利亚' in own:
+  return 1,'肖像不享受数字加成'
+ if n=='大牌牌包' and build(own,deck,choice)[0]=='多抽':
+  return 1,'大点会挤占连抽空间'
+ if own&FAMILY and n.endswith('牌包') and n[:2] in planner.SUITS:
+  main=suit(own,deck,choice)
+  if main and not n.startswith(main):
+   if '同化' in own and deck and all(t=='多彩' or planner.SUITS[i]==main for i,r,t,h in deck):
+    return 1,'混入异色可能失去同化'
+   return 1,('目标' if choice else '推测')+main+'，可能混入杂色'
+ return 0,''
+
+def overview(s,own,deck,choice,critical,selected):
+ route,_=build(own,deck,choice)
+ if route=='未定' and any(rules.RULES.get(n,[''])[0]=='扩军' for n in own):route='扩军'
+ core=CORES.get(route,[])
+ taken=sorted(own-rules.EXTRA,key=lambda n:(core.index(n) if n in core else 9,n))
+ used=max(len(taken),int(s['slots']) if s['slots'].isdigit() else 4)
+ valid=lambda n:n not in own and (used<4 or n in rules.EXTRA) and not conflict(n,own,deck,choice)[0]
+ def score(n):
+  if used==3 and rules.RULES[n][0]=='经济' and n not in rules.EXTRA:return 0
+  return planner.rank(n,own,deck,choice,critical)[0]
+ targets=sorted([n for n in core if valid(n) and score(n)>0],key=score,reverse=True)
+ visible=(taken+targets[:max(0,4-used)])[:4]
+ pool=[n for n,(group,*_) in rules.RULES.items() if group==route or n in {'复生','容器扩张','数值膨胀','命结','消费主义'}]
+ if used<2:pool.append('金块增殖')
+ other=sorted([n for n in pool if n not in visible and valid(n) and score(n)>0],key=score,reverse=True)
+ alerts=[]
+ for i,n,p,_ in s['items']:
+  if n in own or i==selected or (used>=4 and n in rules.RULES and n not in rules.EXTRA):continue
+  level,reason=conflict(n,own,deck,choice)
+  if level:alerts.append((level,i,n.replace('牌牌包','牌包'),reason))
+ alerts.sort(key=lambda a:-a[0])
+ warning=''
+ if alerts:
+  level,i,n,reason=alerts[0]
+  warning=('避开' if level==2 else '慎选')+f' {i}号{n} · {reason}'
+ return [route,' '.join(visible),' '.join((sorted(own&rules.EXTRA)+other)[:4]),warning]

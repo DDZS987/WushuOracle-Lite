@@ -21,12 +21,45 @@ class Hud:Form {
   foreach(var row in rows)if(!String.IsNullOrWhiteSpace(row))return row;
   return "";
  }
+ public bool More,CanToggle;
+ void PaintMarket(Graphics g,Func<int,string> line){
+  string action=line(1).Replace("考虑买 ","优先买 "),next=line(12),warning=line(25);
+  bool check=line(14).StartsWith("待核对");
+  if(check)warning=line(14);
+  string route=Pick(line(22),line(10).Split('·')[0].Trim(),"未定");
+  string[] owned=(line(8)+" "+line(9)).Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+  bool alt=More&&line(24)!="";
+  string[] names=Pick(alt?line(24):line(23),line(8)).Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+  Brand.Mark(g,19,13,24);
+  LabelAt(g,"商店",54,12,72,15,Brand.White,true);
+  LabelAt(g,line(0).Replace("商店  ","余额  "),143,12,252,15,Muted,false);
+  Color signal=action.Contains("核对")?Brand.Key:Brand.Green;
+  Brand.Box(g,Brand.Tile,16,50,380,85);
+  Brand.Box(g,signal,16,50,4,85);
+  LabelAt(g,action,31,53,357,action.Length>17?17:action.Length>14?20:23,signal,true);
+  LabelAt(g,line(2),31,96,354,line(2).Length>21?14:16,Brand.White,false);
+  if(next==line(1)||next=="")next=line(11);
+  LabelAt(g,"下一步",21,147,64,15,Muted,true);
+  LabelAt(g,next,84,146,312,next.Length>19?14:16,Brand.White,true);
+  string tip=warning!=""?warning:line(11)!=next?line(11):line(16);
+  LabelAt(g,tip,21,183,375,tip.Length>23?14:16,warning==""?Muted:warning.StartsWith("避开")?Brand.Red:Color.FromArgb(255,182,102),warning!="");
+  Brand.Box(g,Brand.Line,20,227,372,1);
+  LabelAt(g,(route=="未定"?"流派未定":route)+"   /   "+(alt?"备选与附加":"构筑核心"),21,239,204,15,Brand.White,true);
+  if(CanToggle&&line(24)!="")LabelAt(g,"Ctrl + Alt + G   "+(alt?"收起":"看备选"),224,239,174,14,Muted,false);
+  if(names.Length==0)LabelAt(g,"拿到核心祝福后，这里会显示搭配",21,282,370,16,Muted,false);
+  for(int i=0;i<Math.Min(4,names.Length);i++){
+   int x=20+i*95;bool have=owned.Contains(names[i]);
+   Color ink=have?Brand.Key:Muted;
+   Brand.Box(g,have?Color.FromArgb(55,50,27):Brand.Tile,x,277,88,49);
+   using(var f=new Font("Microsoft YaHei UI",names[i].Length>4?14:16,FontStyle.Bold,GraphicsUnit.Pixel))
+    TextRenderer.DrawText(g,names[i],f,new Rectangle(x,277,88,47),ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+   if(have)Brand.Box(g,ink,x,323,88,3);
+  }
+ }
  void PaintFocus(Graphics g,Func<int,string> line){
-  bool shop=line(3)=="商店";
   bool battle=line(3).StartsWith("对战")||line(3).StartsWith("发牌预判")||line(3)=="演示对局";
-  string action=line(shop?1:0),facts=line(shop?0:1);
+  string action=line(0),facts=line(1);
   if(line(3).StartsWith("发牌预判"))action=action.Replace("预判 · ","");
-  if(shop)facts=facts.Replace("商店  ","余额  ");
   string[] risk=battle?line(2).Split(new[]{"  /  "},StringSplitOptions.None):new[]{line(2)};
   string ace=risk.Length>1?risk[1]:"";
   bool urgent=action.Contains("已超限")||action.Contains("必超限")||action.Contains("待确认");
@@ -37,7 +70,7 @@ class Hud:Form {
   Brand.Box(g,signal,16,51,4,91);
   LabelAt(g,action,32,55,354,action.Length>17?18:action.Length>14?20:24,signal,true);
   LabelAt(g,facts,32,101,352,16,Brand.White,false);
-  string midTitle=shop?"推荐理由":battle?"下一抽":"当前状态";
+  string midTitle=battle?"下一抽":"当前状态";
   string main=risk[0],sub="",bottom="",title="";
   string detail=line(14),strategy=line(16);
   if(battle){
@@ -48,13 +81,7 @@ class Hud:Form {
     ace="A × "+(high+low)+"    "+(high+low<=5?string.Join(" + ",Enumerable.Repeat("11",high).Concat(Enumerable.Repeat("1",low))):"11点×"+high+"  1点×"+low);
    }
   }
-  if(shop){
-   sub=line(10).Split('·')[0].Trim();
-   if(line(14).StartsWith("待核对"))sub=line(14);
-   else if(strategy!=""&&!strategy.StartsWith("等待"))sub=sub!=""?sub+"  ·  "+strategy:strategy;
-   title=line(12)==action?"构筑方向":"下一步";
-   bottom=Pick(line(12)!=action?line(12):"",line(11),line(14));
-  }else if(battle){
+  if(battle){
    sub=ace;
    if(sub==""&&!line(10).StartsWith("当前威胁"))sub=line(10).Contains("分")?line(10):"";
    bool alert=detail.Contains("核对")||detail.Contains("保护")||detail.Contains("触发")||detail.Contains("选择花色")||detail.Contains("需查看");
@@ -92,7 +119,7 @@ class Hud:Form {
    if(Height!=ShortHeight)foreach(int y in new int[]{163,293,378,558})g.DrawLine(pen,20,y,Width-20,y);
   }
   using(var brush=new SolidBrush(Mint))g.FillRectangle(brush,0,0,Width,4);
-  if(Height==ShortHeight){PaintFocus(g,line);return;}
+  if(Height==ShortHeight){if(line(3)=="商店")PaintMarket(g,line);else PaintFocus(g,line);return;}
   Brand.Mark(g,18,13,25);
   LabelAt(g,"巫数先知   /   "+(line(3)==""?"实时建议":line(3)),51,14,w-35,14,Muted,true);
   Brand.Stripes(g,351,20,4,Brand.Key);
@@ -143,7 +170,7 @@ class Hud:Form {
    LabelAt(g,line(11),20,429,w,15,Muted,false);
    LabelAt(g,line(12),20,467,w,15,gold,false);
    LabelAt(g,Height<850&&a.Length>=22?line(16)+" · "+line(18):"本排复核  ·  "+line(13),20,507,w,15,Color.White,false);
-   LabelAt(g,line(14),20,569,w,14,Brand.Red,true);
+   LabelAt(g,Pick(line(25),line(14)),20,569,w,14,Brand.Red,true);
    return;
   }
   LabelAt(g,line(10),20,392,w,16,Mint,true);
@@ -252,11 +279,16 @@ class Desk:Form{
 
  public Desk(){
  LayoutMain();
+ Shown+=(s,e)=>QuickGuide.Open(this,true);
  Shown+=(s,e)=>{hot=RegisterHotKey(Handle,1,0x4003,0x79);if(!hot){hot=RegisterHotKey(Handle,1,0x4003,0x78);shortcut=hot?"Ctrl + Alt + F9":"面板";}hud.StopKey=shortcut;Txt(hot?shortcut+"    停止建议":"快捷键被占用，请用面板停止",25,315,470,Brand.Ink,Brand.White,13);};
  FormClosed+=(s,e)=>{EndLive();ClearSession();if(hot)UnregisterHotKey(Handle,1);hud.Close();prefs.Dispose();};
  tick.Interval=1000;tick.Tick+=(s,e)=>{try{if(live)LiveStep();}catch(Exception ex){Stop("已暂停  ·  "+ex.Message);}};
  }
- protected override void WndProc(ref Message m){if(m.Msg==0x312)Stop("已停止");base.WndProc(ref m);}
+ protected override void WndProc(ref Message m){if(m.Msg==0x312){
+   if(m.WParam.ToInt32()==2){
+    if(hud.CanToggle&&hud.Expanded&&hud.Text.Contains("\n商店\n")&&hud.Text.Split('\n').Length>24){hud.More=!hud.More;hud.Invalidate();}
+   }else if(m.WParam.ToInt32()==1)Stop("已停止");
+  }base.WndProc(ref m);}
  void Stop(string msg){EndLive();status.Text=msg;}
  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
  bool HudVisible(){return hud.IsHandleCreated&&IsWindowVisible(hud.Handle);}
@@ -311,6 +343,7 @@ class Desk:Form{
  }
  void EndLive(){
   bool wasLive=live;
+  if(hud.CanToggle)UnregisterHotKey(Handle,2);hud.CanToggle=false;hud.More=false;
   live=false;config.Enabled=true;generation++;busy=false;prior="";frameBytes=null;verifiedUntil=0;
   tick.Stop();liveButton.Text="开启实时建议   ›";
   HideHud();hud.Expanded=false;hud.Size=new Size(240,54);
@@ -322,8 +355,9 @@ class Desk:Form{
   if(!CheckRuntime())return;
   Stop("准备中");
   try{
-   var info=new ProcessStartInfo(Path.GetFullPath(Path.Combine(app,@"..\work\venv\Scripts\python.exe")),"-X utf8 -u live.py --panel --coach --strategy --bgr --session "+sessionId+(prefs.Mode!=0?" --qwen":"")){WorkingDirectory=app,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=System.Text.Encoding.UTF8};
+   var info=new ProcessStartInfo(Path.GetFullPath(Path.Combine(app,@"..\work\venv\Scripts\python.exe")),"-X utf8 -u live.py --panel --coach --strategy --build-ui --bgr --session "+sessionId+(prefs.Mode!=0?" --qwen":"")){WorkingDirectory=app,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=System.Text.Encoding.UTF8};
    prefs.Apply(info);reader=Process.Start(info);
+   hud.CanToggle=!prefs.Full&&RegisterHotKey(Handle,2,0x4003,0x47);
    live=true;config.Enabled=false;liveButton.Text="停止建议";tick.Interval=125;tick.Start();
    hud.Size=new Size(300,74);var readyHandle=hud.Handle;status.Text="切回游戏，等待商店或抽牌界面";
    WindowState=FormWindowState.Minimized;
@@ -352,7 +386,7 @@ class Desk:Form{
  }
  static string CompactAdvice(string answer){
   var a=answer.Split('|');
-  if(a.Length>=15&&a[3]=="商店")return a[1]+"|"+a[2]+"|"+(a[12]!=a[1]?a[12]:a[11]);
+  if(a.Length>=15&&a[3]=="商店")return a[1]+"|"+(a.Length>25&&a[25]!=""?a[25]:a[2])+"|"+(a[12]!=a[1]?a[12]:a[11]);
   if(a.Length>=22&&a[0].StartsWith("未识别"))return a[0]+"|"+a[16]+"|"+a[21];
   if(a.Length>=4&&(a[3].StartsWith("对战")||a[3].StartsWith("发牌预判"))&&a[2].Contains("  /  ")){
    var parts=a[2].Split(new[]{"  /  "},StringSplitOptions.None);
@@ -433,6 +467,7 @@ class Desk:Form{
     bool accept=shop||stable||(!unclear&&(!battle||fields[0]==lastAction));
     if(unclear&&age<180&&HudVisible())accept=false;
     if(accept){
+     if(battle)hud.More=false;
      lastAccepted=DateTime.UtcNow;lastAction=fields[0];
      ShowHud(pos,(hud.Expanded?answer:CompactAdvice(answer)).Replace('|','\n'));
     }else if(!HudVisible()||age>180||lastAction.StartsWith("商店")){
