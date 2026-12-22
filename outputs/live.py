@@ -324,7 +324,7 @@ def shop(s):
    continue
   if n not in rules.EXTRA and (not slots.isdigit() or int(slots)>=4 or len(owned-rules.EXTRA)>=4):continue
   net,why=planner.shelf_rank(n,owned,deck,choice,critical,slots,fee,int(p),getattr(context,'last_rivals',[]),build)
-  raw=planner.rank(n,owned,deck,choice,critical)[0]
+  raw=planner.rank(n,owned,deck,choice,critical,build)[0]
   net,why=plan.weigh(n,int(p),net,why,raw)
   if '孤注一掷' in owned and gold.isdigit() and int(p)>int(gold):continue
   options.append((net,i,n,int(p),locked,why))
@@ -349,14 +349,21 @@ def shop(s):
  first_check=bool(plan.opening and not deck and not owned and slots=='0' and fee=='0' and not critical and affordable and
                   affordable[0][2] in family and affordable[0][2] not in rules.EXTRA and
                   not plan.pairs and '核价' not in affordable[0][5] and not missing)
- pick,status=advisor.choose([] if first_check else choices,owned,deck,choice,s,critical,getattr(context,'last_rivals',[]),context.last_opponents,pass_action,context.epoch)
- passed=pick==0 and bool(pass_action)
- best=next((a for a in choices if a[1]==pick),None) or (affordable or options or [None])[0]
- if not affordable:
-  best=next((a for a in options if planner.lockable(a,cash,critical,owned)),best)
- propose=bool(affordable and not passed and not first_check)
+ reserved=planner.reserve_branch(options,build,owned,cash,critical,s['items'])
+ if reserved:
+  best=reserved
+  pick,status=None,'同花核心优先'
+  passed=propose=False
+ else:
+  pick,status=advisor.choose([] if first_check else choices,owned,deck,choice,s,critical,getattr(context,'last_rivals',[]),context.last_opponents,pass_action,context.epoch)
+  passed=pick==0 and bool(pass_action)
+  best=next((a for a in choices if a[1]==pick),None) or (affordable or options or [None])[0]
+  if not affordable:
+   best=next((a for a in options if planner.lockable(a,cash,critical,owned)),best)
+  propose=bool(affordable and not passed and not first_check)
  context.review_frame.update({'报价比较（净值、编号、名称、价格、锁定、理由）':options,
    '可买编号':[v[1] for v in choices],'复核状态':status,'复核建议编号':pick,
+   '锁定建议编号':reserved[1] if reserved else None,
    '优选编号':best[1] if propose else None,'优先查看牌库':first_check})
  plan.decide(best,choices,propose)
  build=plan.preview
@@ -377,7 +384,7 @@ def shop(s):
     continue
    action='选'
    if cash is not None and p>cash:
-    action='已锁' if lock else '可锁' if planner.lockable((net,i,n,p,lock,reason),cash,critical,owned) else '余额不足'
+    action='已锁' if lock else '优先锁' if reserved and i==reserved[1] else '可锁' if planner.lockable((net,i,n,p,lock,reason),cash,critical,owned) else '余额不足'
    rows.append(f'{len(rows)+1}. {i}号 {n} {p}金  '+(action if action!='选' else reason))
   listed={a[1] for a in options}
   skip.extend(f'{i}号{n}' for i,n,p,l in s['items'] if i not in listed and n!='?' and p.isdigit())
@@ -385,7 +392,7 @@ def shop(s):
   flow,note=build.route,build.note
   if critical:route=build.label+' · '+context.end_label.split(' · ')[0]
   follow=refresh
-  if affordable and not passed and not first_check:
+  if propose:
    remain=cash-best[3]
    filled=max(int(slots) if slots.isdigit() else 4,len(owned-rules.EXTRA))+int(best[2] in family and best[2] not in rules.EXTRA)
    second=next((a for a in choices if a!=best and a[3]<=remain and
@@ -428,6 +435,13 @@ def shop(s):
   if build.count_source=='morph' and build.count==build.total and any(n=='花色变化' for i,n,p,l in s['items']):
    context.detail='变形预计补齐，跳过付费改色'
   if missing:context.detail='待核对 '+'、'.join(missing)+'号，先别刷新'
+ if reserved:
+  _,i,name,price,locked,why=reserved
+  action='已锁' if locked else '优先锁定'
+  if '--panel' in sys.argv:
+   panel[1]='同花核心优先 · 留金买分支'
+   context.shopinfo[2]=f'还差{price-cash}金，留钱到下轮'
+  return [head,f'{action} {i}号 {name} {price}金',why]
  if (critical and not affordable and not missing and cash and fee.isdigit() and int(fee)>=cash
      and build.route=='同花' and any(n.endswith('牌包') for i,n,p,l in s['items'])
      and all(int(p)>cash or (n.endswith('牌包') and not n.startswith(build.suit)) for i,n,p,l in s['items'])

@@ -44,6 +44,28 @@ class SuitMemory:
         self.observed={}
         self.recent=set()
         self.pending=None
+        self.branch_candidate=None
+        self.branch_inferred=None
+
+    def branch_suit(self,context):
+        if '分支' in context.choice:return context.choice['分支']
+        if self.branch_inferred and self.branch_inferred[0]==context.epoch:
+            return self.branch_inferred[1]
+
+    def check_branch(self,context,cards,extra):
+        # Two different hand lengths must independently identify a unique suit.
+        if '分支' in context.choice or extra<=0:return
+        counts=[sum(i==j for i,_,_,_ in context.deck) for j in range(4)]
+        matches=[s for s,n in zip(rules.SUIT,counts) if n//2==extra]
+        if len(matches)!=1:
+            self.branch_candidate=None
+            return
+        key=(context.epoch,matches[0])
+        if self.branch_inferred!=key:self.branch_inferred=None
+        prev=self.branch_candidate
+        if prev and prev[0]==key and len(cards)>len(prev[1]) and tuple(cards[:len(prev[1])])==prev[1]:
+            self.branch_inferred=key
+        self.branch_candidate=(key,tuple(cards))
 
     def selection(self,owned,main,marked,visible):
         known=owned & rules.CHOICE
@@ -53,6 +75,11 @@ class SuitMemory:
         p['added'].update((visible & rules.CHOICE)-p['before'])
         p['recommend']=rules.SUIT[builds.SUITS.index(main)] if main in builds.SUITS else None
         if p['recommend']:self.last_recommendation=p['recommend']
+        # One blank transition frame may follow a stable selection.
+        if not marked and p['repeat']>=2 and not p.get('fading'):
+            p['fading']=True
+            return
+        p['fading']=False
         if marked and marked==p['mark']:
             p['repeat']+=1
         else:
@@ -93,6 +120,8 @@ class SuitMemory:
     def for_build(self,context):
         active=context.effective() & rules.CHOICE
         known={k:v for k,v in context.choice.items() if k in active}
+        if '分支' in active and self.branch_suit(context):
+            known['分支']=self.branch_suit(context)
         # Only a fallback for direction. Confirmed choices always take precedence.
         return known or {k:v for k,v in self.recommended.items() if k in active}
 
@@ -103,6 +132,7 @@ class SuitMemory:
         notes=[]
         for k in sorted(active):
             if k in context.choice:notes.append(k+'选'+label(context.choice[k]))
+            elif k=='分支' and self.branch_suit(context):notes.append('分支推断'+label(self.branch_suit(context)))
             elif k in self.recommended:notes.append(k+'曾建议'+label(self.recommended[k]))
         if not notes and self.last_recommendation:
             return '上次建议花色 · '+label(self.last_recommendation)

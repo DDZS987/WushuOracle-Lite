@@ -28,7 +28,10 @@ def flags(im):
   a=im[y-12:y+44,x-20:x+114]
   b,g,r=cv.split(a.astype('int16'))
   blue=((b>160)&(b-r>85)&(b-g>30)&(g>75))
-  stopped.append(bool(blue.sum()>950 and cv.minMaxLoc(cv.matchTemplate(a,stop_icon,5))[1]>.82))
+  count=blue.sum()
+  # The translucent right banner loses contrast over a red card.
+  threshold=.76 if x==857 and count>1750 else .82
+  stopped.append(bool(count>950 and cv.minMaxLoc(cv.matchTemplate(a,stop_icon,5))[1]>threshold))
  done=cv.minMaxLoc(cv.matchTemplate(im[528:590,580:718],done_icon,5))[1]>.85
  return stopped,done
 

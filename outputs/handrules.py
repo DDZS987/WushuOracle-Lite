@@ -17,6 +17,12 @@ def badges(im):
   area=g[y-6:y+21,x-12:x+43]
   scores=sorted(((match(area,v),int(k[1:])) for k,v in D.items() if k.startswith('b')),reverse=True)
   score,n=scores[0]
+  if x==674 and .60<score<.84 and (area<35).mean()>.21 and (area>205).sum()>25:
+   import chinese_ocr as ocr
+   label,conf=ocr.checked(area[1:22,9:47])
+   if conf>.98 and label=='+'+str(n):
+    out.append(n)
+    continue
   if x==674 and score>.74 and n in (3,8):
    # +8 can closely match the +3 template at fractional window offsets.
    import chinese_ocr as ocr
@@ -211,6 +217,17 @@ def outcome(me,soft,n,cap,owned,aces=None,cards=(),suit="?",choice=None,tag=""):
 def after(me,soft,n,cap,owned):
  return outcome(me,soft,n,cap,owned)[0]
 
+def reread_reason(deck,cards):
+ for n,s in cards:
+  if s not in rules.SUIT:continue
+  copies=[(tag,held) for i,r,tag,held in deck or () if r==n and rules.SUIT[i]==s]
+  if cards.count((n,s))<=sum(h for _,h in copies):continue
+  tags={tag or '普通' for tag,h in copies if not h}
+  if len(tags)>1:
+   suit=('黑桃','方片','梅花','红桃')[rules.SUIT.index(s)]
+   return f'{suit}{n}有'+ '和'.join(sorted(tags,key=lambda t:(t!='普通',t)))+'，需确认剩余牌'
+ return '剩余牌与画面不符，请重读牌库'
+
 def remaining(deck,cards,back,own):
  if not deck:return []
  # Remove the cards already marked held, then subtract newly exposed faces.
@@ -270,6 +287,28 @@ def simulate(me,cap,cards,own,deck,back,base_risk,choice,ready):
 
  if soft:return [],0,'普通抽牌',soft
  return [],base_risk,'基础',soft
+
+def duplicate_chase(me,cap,cards,own,deck,back,r,choice,bonus,unseen,lead):
+ # A plain back excludes the wild copy on this draw. Try each possible
+ # held copy without altering the deck or inferring an enchantment.
+ if back!='普通' or not deck or not cards or any(s=='?' for n,s in cards):return
+ if own-{'分支','壮大','变形','积累','数值膨胀','容器扩张'}:return
+ for n,s in dict.fromkeys(cards):
+  copies=[j for j,(i,rank,t,h) in enumerate(deck) if rank==n and rules.SUIT[i]==s and not h]
+  if {deck[j][2] for j in copies}!={'','多彩'}:continue
+  cases=[]
+  for tag in ('','多彩'):
+   j=next(k for k in copies if deck[k][2]==tag)
+   trial=list(deck)
+   trial[j]=(*deck[j][:3],True)
+   draws,risk,source,soft=simulate(me,cap,cards,own,trial,back,r,choice,set())
+   if not draws:return
+   pool=remaining(trial,cards,'',own)
+   if r>=0 and abs(tactics.estimate_base(me,cap,soft,pool)-r)>1:return
+   pts,_=tactics.project(draws,cards,own,bonus,unseen,choice,set())
+   if max(pts)<=lead:return
+   cases.append(risk)
+  return min(cases),max(cases)
 
 def draw_model(me,cap,cards,own,deck,back,base_risk):
  draws,r,source,soft=simulate(me,cap,cards,own,deck,back,base_risk,{},set())
@@ -360,6 +399,7 @@ class Context:
   self.manual=set()
   self.excluded=set()
   self.rivals=[]
+  self.branch_trace=None
   self.epoch=0
   self.book=adaptive.Book()
   self.shopdeck=None
@@ -383,6 +423,8 @@ class Context:
   # Only self.deck may provide live draw odds. Previous rounds are strategy evidence only.
   return self.deck or self.shopdeck or self.build_deck or self.hand_sample or None
  def visit(self,s):
+  self.branch_trace=None
+  self.suits.branch_candidate=None
   self.growth_trace=None
   self.growth_hits=[]
   self.cluster_stop=None
@@ -492,7 +534,23 @@ class Context:
   bonus,*other=badges(im) if bonus_data is None else bonus_data
   for i,tags in enumerate(self.rivals):other[i]=max(other[i],rules.earned(tags,[]))
   lead=max((v+b for v,b,lost in zip(opp,other,bust) if v is not None and not lost),default=-1)
-  score,income,healing,base_bonus,unseen=tally(own,me,cap,cards,bonus,self.deck,self.choice,ordered=cards is visible)
+  # Carry only the verified opening part, never the accumulated total.
+  if ('分支' in own and not own-{'积累','分支','壮大','变形','数值膨胀','容器扩张'} and self.deck
+      and cards and cards is visible and all(s in rules.SUIT for n,s in cards)
+      and soft_count(cards,me,cap,own) is not None and me<=cap):
+   earned=rules.earned(own,cards)
+   if bonus:self.suits.check_branch(self,cards,bonus-earned)
+   prev=self.branch_trace
+   if bonus and bonus-earned==len(self.deck)//2 and len({i for i,n,t,h in self.deck})==1:
+    self.branch_trace=(self.epoch,tuple(cards),bonus-earned)
+   elif not bonus and prev and prev[0]==self.epoch and tuple(cards[:len(prev[1])])==prev[1]:
+    bonus=prev[2]+earned
+    self.review_frame['分支沿用加分']=prev[2]
+  scoring=self.choice
+  if '分支' in own and '分支' not in scoring and self.suits.branch_suit(self):
+   scoring=dict(scoring,分支=self.suits.branch_suit(self))
+   self.review_frame['分支推断']=scoring['分支']
+  score,income,healing,base_bonus,unseen=tally(own,me,cap,cards,bonus,self.deck,scoring,ordered=cards is visible)
   # During settlement the badge incorporates the previously forecast
   # cluster points. Compare only identical, reconciled hands in this round.
   stamp=(self.epoch,me,cap,tuple(cards),frozenset(own))
@@ -575,6 +633,15 @@ class Context:
   action=tactics.decide(locked_lead=locked_lead,me=me,cap=cap,score=score,lead=lead,own=own,cards=cards,risk=risk,source=source,
                         projected=projected,cleared=cleared,fixed=fixed,critical=self.critical,ready=ready,
                         uncertain=uncertain,route=build.route,follow=follow,threat=ceiling,draws=draws,reward_only=reward_only)
+  if source=='请重读牌库' and fixed and score>lead>=0 and me<=cap:
+   action=tactics.Action('对手已停，建议停牌',f'按当前估分领先{score-lead}分')
+   source='停牌领先，无需推算下一抽'
+  if source=='请重读牌库' and locked_lead and score<lead and me<=cap and not cleared:
+   interval=duplicate_chase(me,cap,cards,own,self.deck,back,r,model_choice,base_bonus,unseen,lead)
+   if interval:
+    bounds=interval
+    source='同牌不同附术分情况估算'
+    action=tactics.Action('落后已停对手，建议抽牌',f'停牌差{lead-score}分，两种剩余牌都能反超')
   # The displayed basic risk may count a high ace at its current value.
   # Do not gamble a lead on an unverified ace downgrade.
   conflict=bool(soft and r>=50 and risk==0 and draws and not ready and not own&rules.DYNAMIC)
@@ -613,13 +680,19 @@ class Context:
                      f'暂时领先{score-lead}分 · 留意结算' if score>lead else '当前同分 · 留意结算顺序')
   line=f'我 {me}/{cap}  估分{score}  对手 '+('均出局或爆牌' if cleared else str(lead) if lead>=0 else '?')
   info=tactics.risk_line(r,base,risk,draws,limits,source,uncertain)
+  if source=='请重读牌库' and not cleared and me<=cap:
+   self.detail=reread_reason(self.deck,cards)
+   info=(f'基础{r}% · ' if r>=0 else '')+self.detail
   if (source=='需查看牌库' and risk<0 and r>=0 and not ready and
       own&{'黑色幽默','绯色之形','壮大','忌惮','双生子','列王','夺城'} and
       not own&{'虚张声势','歌利亚','裁军','换血','命结'}):
    reason='黑牌上限+1' if '黑色幽默' in own else '红牌上限+1' if '绯色之形' in own else '祝福后'
    info=f'基础{r}% · {reason} 至多{r}%'
    if limits:info+=f' 上限{min(limits)}～{max(limits)}'
-  if bounds and bounds[0]!=bounds[1]:
+  if source=='同牌不同附术分情况估算':
+   span=str(bounds[0]) if bounds[0]==bounds[1] else f'{bounds[0]}～{bounds[1]}'
+   info=(f'基础{r}% · ' if r>=0 else '')+f'祝福后超限约{span}%'
+  elif bounds and bounds[0]!=bounds[1]:
    info=(f'基础{r}%' if r>=0 else '基础未知')+f' · 壮大后超限{bounds[0]}～{bounds[1]}%'
    if risk<0 and not (fixed and score>=lead) and not cleared and not uncertain and me<=cap:
     tip='壮大选色影响超限风险'

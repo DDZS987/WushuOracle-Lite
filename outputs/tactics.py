@@ -90,6 +90,8 @@ def decide(*,me,cap,score,lead,own,cards,risk,source,projected,cleared,fixed,
         return Action('建议停牌，对手均已出局或爆牌')
     if source=='三选一':
         return Action('入伍检查，核对三张候选')
+    if source=='请重读牌库':
+        return Action('请打开自己的牌库','确认剩余牌后重新计算')
     if source in BLOCKED:
         return Action('手牌待确认，暂缓判断' if source=='需核对手牌' else '信息不全，暂缓判断',source)
     if fixed and score>=lead:

@@ -6,6 +6,7 @@ R=dict(np.load(Path(__file__).with_name('remind.npz')))
 def corr(area,template):
  return cv.minMaxLoc(cv.matchTemplate(area,template,cv.TM_CCOEFF_NORMED))[1]
 
+import scouting
 import profile_reader as reader
 from deckreader import readdeck
 from collections import Counter
@@ -190,6 +191,9 @@ class Reminder:
     msg='  '.join(sorted(rec['owned']))
    self.seen[i]|=k
   note='已查看' if stable else '请停留片刻'
+  if stable:
+   read=scouting.infer(rec['owned'],rec['deck'])
+   if read.label.endswith('已成型'):note=read.text
   return [label,note,msg]
 
  def lines(self):

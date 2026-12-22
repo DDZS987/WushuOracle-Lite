@@ -11,13 +11,17 @@ def target(deck,choice,own=None):
  if not b.suit:return None,0,'已选花色不一致' if len(set(choice.values()))>1 else '未读牌库'
  return SUITS.index(b.suit),b.count,b.suit+str(b.count)+'张' if deck else '已选'+b.suit
 
-def rank(name,own,deck,choice,critical):
+def rank(name,own,deck,choice,critical,build=None):
  v,why=rules.shop_rank(name,own,deck,choice)
  f=rules.RULES[name][0]
  fam=Counter(rules.RULES[n][0] for n in own if n in rules.RULES)
  used=len(own-rules.EXTRA)
  ranks=[n for i,n,t,h in deck or [] if n!='?']
- _,count,label=target(deck,choice,own)
+ if build and build.route=='同花' and build.suit and name in FLOW:
+  count=build.count
+  label=('预计' if build.count_source=='morph' else '')+build.suit+str(count)+'张'
+ else:
+  _,count,label=target(deck,choice,own)
  if name=='汇聚':return v,why
  if name in FLOW:
   if name=='分支':
@@ -50,7 +54,7 @@ def rank(name,own,deck,choice,critical):
 
 def shelf_rank(name,own,deck,choice,critical,slots,fee,price,rivals,build=None):
  # Scores compare choices on this shelf. Unknown future rolls have no assumed odds.
- value,why=rank(name,own,deck,choice,critical)
+ value,why=rank(name,own,deck,choice,critical,build)
  net=value-price
  used=max(len(own-rules.EXTRA),int(slots) if slots.isdigit() else 0)
  if name=='忌惮' and any({'双生子','簇拥','众魂'} & set(tags) for tags in rivals):
@@ -73,6 +77,17 @@ def shelf_rank(name,own,deck,choice,critical,slots,fee,price,rivals,build=None):
    return 0,'尚未确认肖像数量，先留槽'
   if net==1:return 0,'收益偏低，先留首个槽位'
  return net,why
+
+def reserve_branch(options,build,own,cash,critical,items):
+ # The shop has already filtered out occupied slots, duplicates and unread prices.
+ if cash is None or critical or '孤注一掷' in own or build.route!='同花':return None
+ support=own & (builds.FLUSH-{'汇聚'})
+ if not support or (len(support)<2 and build.count<4):return None
+ offers=[a for a in options if a[2]=='分支' and a[0]>0]
+ if not offers:return None
+ best=min(offers,key=lambda a:(a[3],not a[4],a[1]))
+ if best[3]<=cash or any(locked and i!=best[1] for i,_,_,locked in items):return None
+ return best
 
 def lockable(a,cash,critical,own):
  net,_,name,price,_,_=a

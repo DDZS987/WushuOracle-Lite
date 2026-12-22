@@ -83,6 +83,13 @@ def infer(tags,deck=None,old=False):
         or ({'三位魔王','列王'}<=tags and tags & {'联姻','授勋','众王之礼','裁军','入伍检查'})
         or {'分支','集群'}<=tags
         or {'虚张声势','歌利亚'}<=tags)
+    # Require a complete payoff engine, independent of stale deck snapshots.
+    formed=strong and (
+        (top=='纯7' and {'7的执着','7的引力','7的挽歌','7的解放'}<=tags)
+        or (top=='同花' and len(fixed)<=1 and {'分支','壮大','变形','集群'}<=tags)
+        or (top=='肖像' and {'列王','三位魔王'}<=tags and len(clues)>=4))
+    if formed:
+        return Read(label+'已成型',detail,True,top,pressure)
     if label=='扩军':
         return Read(('倾向' if strong else '可能是')+'牌堆数量流派','',strong,top,pressure)
     label=label.replace('扩军','牌堆数量流派')
